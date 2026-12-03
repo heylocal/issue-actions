@@ -34,7 +34,7 @@ let token = null;
 try { token = localStorage.getItem(KEY); } catch (e) {}
 
 async function gh(method, path, body) {
-  const r = await fetch('https://api.github.com/repos/' + REPO + path, {
+  const r = await fetch(path.startsWith('https://') ? path : 'https://api.github.com/repos/' + REPO + path, {
     method,
     headers: {'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
               ...(body ? {'Content-Type': 'application/json'} : {})},
@@ -93,6 +93,19 @@ const VERBS = {
       if (issue.state !== 'open') throw new Error('#' + n + ' is closed. Nothing to do.');
       if (!(l.includes('ready-for-agent') && (l.includes('code') || l.includes('non-code')))) throw new Error('#' + n + ' is not ready-for-agent with code or non-code. Triage it first.');
       await sendToAgent(n, issue, steps);
+    }
+  },
+  'assign-me': {
+    title: 'Take it',
+    async run(n, issue, steps) {
+      if (issue.state !== 'open') throw new Error('#' + n + ' is closed. Nothing to do.');
+      const me = (await json('GET', 'https://api.github.com/user')).login;
+      const owners = issue.assignees.map(a => a.login);
+      if (owners.includes(me)) throw new Error('#' + n + ' is already assigned to you. Nothing to do.');
+      if (owners.length) throw new Error('#' + n + ' is already assigned to ' + owners.join(', ') + '. Nothing to do.');
+      const out = await json('POST', '/issues/' + n + '/assignees', {assignees: [me]});
+      if (!out.assignees.some(a => a.login === me)) throw new Error('GitHub did not assign you: you may lack access to ' + REPO + '.');
+      steps.push('Assigned: ' + me);
     }
   },
   'wontfix': {
