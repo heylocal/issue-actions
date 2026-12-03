@@ -27,6 +27,7 @@ a{color:var(--blue)}code{font-size:.9em;background:#f2f4f7;padding:1px 4px;borde
 {
 const REPO = 'heylocal/tasks';
 const KEY = 'issue-actions-token';
+const SEND_TO_AGENT_MILESTONE = 1; // the number of the send-to-agent milestone in REPO
 const app = document.getElementById('app');
 const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let token = null;
@@ -48,7 +49,6 @@ async function json(method, path, body) {
   return r.status === 204 ? null : r.json();
 }
 const labelsOf = i => i.labels.map(l => l.name);
-async function hasParent(n) { return (await gh('GET', '/issues/' + n + '/parent')).ok; }
 async function addLabels(n, labels) { await json('POST', '/issues/' + n + '/labels', {labels}); }
 async function removeLabel(n, name) {
   const r = await gh('DELETE', '/issues/' + n + '/labels/' + encodeURIComponent(name));
@@ -56,11 +56,9 @@ async function removeLabel(n, name) {
 }
 async function sendToAgent(n, issue, steps) {
   if (issue.assignees.length) return steps.push('Skipped milestone send-to-agent: assigned to ' + issue.assignees.map(a => a.login).join(', '));
-  if (await hasParent(n)) return steps.push('Skipped milestone send-to-agent: ticket inside a spec');
-  const ms = (await json('GET', '/milestones?state=all&per_page=100')).find(m => m.title === 'send-to-agent');
-  if (!ms) throw new Error('The send-to-agent milestone is missing from ' + REPO + '.');
-  if (issue.milestone) { await json('PATCH', '/issues/' + n, {milestone: null}); steps.push('Cleared milestone: ' + issue.milestone.title); }
-  await json('PATCH', '/issues/' + n, {milestone: ms.number});
+  // Setting the milestone it already has sends no event, so clear it first to send again.
+  if (issue.milestone && issue.milestone.number === SEND_TO_AGENT_MILESTONE) { await json('PATCH', '/issues/' + n, {milestone: null}); steps.push('Cleared milestone: send-to-agent'); }
+  await json('PATCH', '/issues/' + n, {milestone: SEND_TO_AGENT_MILESTONE});
   steps.push('Set milestone: send-to-agent');
 }
 
@@ -75,15 +73,13 @@ const VERBS = {
       const found = comments.map(c => c.body.match(/<!--\s*suggested-labels:\s*([^>]*?)\s*-->/)).filter(Boolean).pop();
       if (!found) throw new Error('No suggested triage found on #' + n + '. Use “Triage it myself” instead.');
       const labels = found[1].split(',').map(s => s.trim()).filter(Boolean);
-      await removeLabel(n, 'needs-triage');
-      steps.push('Removed label: needs-triage');
-      await addLabels(n, labels);
-      steps.push('Added labels: ' + labels.join(', '));
+      await Promise.all([removeLabel(n, 'needs-triage'), addLabels(n, labels)]);
+      steps.push('Removed label: needs-triage', 'Added labels: ' + labels.join(', '));
       if (labels.includes('wontfix')) {
         await json('PATCH', '/issues/' + n, {state: 'closed', state_reason: 'not_planned'});
         steps.push('Closed: not planned');
       } else if (labels.includes('ready-for-agent') && (labels.includes('code') || labels.includes('non-code'))) {
-        await sendToAgent(n, await json('GET', '/issues/' + n), steps);
+        await sendToAgent(n, issue, steps);
       }
     }
   },
