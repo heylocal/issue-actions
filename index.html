@@ -55,11 +55,11 @@ async function removeLabel(n, name) {
   if (!r.ok && r.status !== 404) throw new Error('Removing ' + name + ' answered ' + r.status);
 }
 async function sendToAgent(n, issue, steps) {
-  if (issue.assignees.length) return steps.push('Not sent to agent: assigned to ' + issue.assignees.map(a => a.login).join(', ') + '.');
-  if (await hasParent(n)) return steps.push('Not sent to agent: it is a ticket inside a spec. Send the spec instead.');
-  if (labelsOf(issue).includes('send-to-agent')) { await removeLabel(n, 'send-to-agent'); steps.push('Removed the old send-to-agent label.'); }
+  if (issue.assignees.length) return steps.push('Skipped label send-to-agent: assigned to ' + issue.assignees.map(a => a.login).join(', '));
+  if (await hasParent(n)) return steps.push('Skipped label send-to-agent: ticket inside a spec');
+  if (labelsOf(issue).includes('send-to-agent')) { await removeLabel(n, 'send-to-agent'); steps.push('Removed label: send-to-agent'); }
   await addLabels(n, ['send-to-agent']);
-  steps.push('Added send-to-agent: the Code agent starts within a minute.');
+  steps.push('Added label: send-to-agent');
 }
 
 // Each verb: what it expects, what it does. It returns the steps it took; a thrown Error stops it.
@@ -74,12 +74,12 @@ const VERBS = {
       if (!found) throw new Error('No suggested triage found on #' + n + '. Use “Triage it myself” instead.');
       const labels = found[1].split(',').map(s => s.trim()).filter(Boolean);
       await removeLabel(n, 'needs-triage');
-      steps.push('Removed needs-triage.');
+      steps.push('Removed label: needs-triage');
       await addLabels(n, labels);
-      steps.push('Added ' + labels.join(', ') + '.');
+      steps.push('Added labels: ' + labels.join(', '));
       if (labels.includes('wontfix')) {
         await json('PATCH', '/issues/' + n, {state: 'closed', state_reason: 'not_planned'});
-        steps.push('Closed as not planned.');
+        steps.push('Closed: not planned');
       } else if (labels.includes('ready-for-agent') && labels.includes('code')) {
         await sendToAgent(n, await json('GET', '/issues/' + n), steps);
       }
@@ -98,10 +98,11 @@ const VERBS = {
     title: "Won't fix",
     async run(n, issue, steps) {
       if (issue.state !== 'open') throw new Error('#' + n + ' is already closed. Nothing to do.');
-      await removeLabel(n, 'needs-triage');
+      if (labelsOf(issue).includes('needs-triage')) { await removeLabel(n, 'needs-triage'); steps.push('Removed label: needs-triage'); }
       await addLabels(n, ['wontfix']);
+      steps.push('Added label: wontfix');
       await json('PATCH', '/issues/' + n, {state: 'closed', state_reason: 'not_planned'});
-      steps.push('Labelled wontfix and closed as not planned.');
+      steps.push('Closed: not planned');
     }
   }
 };
