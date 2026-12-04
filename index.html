@@ -72,7 +72,7 @@ const VERBS = {
       if (state) throw new Error('#' + n + ' is already ' + state + ': someone already triaged it. Nothing to do.');
       const comments = await json('GET', '/issues/' + n + '/comments?per_page=100');
       const found = comments.map(c => c.body.match(/<!--\s*suggested-labels:\s*([^>]*?)\s*-->/)).filter(Boolean).pop();
-      if (!found) throw new Error('No suggested triage found on #' + n + '. Use “Triage it myself” instead.');
+      if (!found) throw new Error('No suggested triage found on #' + n + '. Use “Triage locally” instead.');
       const labels = found[1].split(',').map(s => s.trim()).filter(Boolean);
       const hadTriage = labelsOf(issue).includes('needs-triage');
       await Promise.all([hadTriage ? removeLabel(n, 'needs-triage') : null, addLabels(n, labels)]);
